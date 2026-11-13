@@ -129,4 +129,21 @@ config NATIVE_SIMULATOR_NCT_CUSTOM
 
 endchoice
 
+config NATIVE_SIMULATOR_CORO_SIGLONGJMP
+	bool "Switch coroutines with siglongjmp()"
+	depends on NATIVE_SIMULATOR_NCT_COROUTINES
+	help
+	  swapcontext() saves and restores the signal mask, with a system call on each switch.
+	  With this option, the host C library's ucontext only starts each coroutine. Each later
+	  switch is a sigsetjmp() and a siglongjmp() which leave the signal mask alone, and is
+	  several times faster.
+
+	  No standard defines a longjmp() to another stack, but C libraries allow it. It works
+	  with glibc, when that one file is built without _FORTIFY_SOURCE: the build does that.
+
+	  The floating point environment (rounding mode, exception flags and traps) then
+	  follows FPU_SHARING, as on embedded targets. With FPU_SHARING, each embedded thread
+	  has its own, saved and restored on each switch. Without, all share one.
+	  (swapcontext() always switches it, and host threads each have their own.)
+
 endif # SOC_POSIX

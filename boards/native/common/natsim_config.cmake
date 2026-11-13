@@ -32,6 +32,13 @@ foreach(component NCE NCT)
   endif()
 endforeach()
 
+if(CONFIG_NATIVE_SIMULATOR_CORO_SIGLONGJMP)
+  target_compile_options(native_simulator INTERFACE -DNSI_CORO_SIGLONGJMP)
+  if(CONFIG_FPU_SHARING)
+    target_compile_options(native_simulator INTERFACE -DNSI_CORO_FP_ENV)
+  endif()
+endif()
+
 set(nsi_config_content
   ${nsi_config_content}
   "NSI_NCE:=${nsi_NCE}"

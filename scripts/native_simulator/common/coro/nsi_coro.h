@@ -11,13 +11,21 @@
 #ifndef NSI_COMMON_CORO_NSI_CORO_H
 #define NSI_COMMON_CORO_NSI_CORO_H
 
+#include <setjmp.h>
+#include <stdbool.h>
 #include <ucontext.h>
 
 /* As a host thread's. It is only reserved: the host commits the pages that are used. */
 #define NSI_CORO_STACK_SIZE (8 * 1024 * 1024)
 
 struct nsi_coro {
+#if defined(NSI_CORO_SIGLONGJMP)
+	ucontext_t context; /* Where it starts */
+	sigjmp_buf env;     /* Where it resumes, while it is switched out */
+	bool resumable;     /* It has run: resume it. Otherwise, start it */
+#else
 	ucontext_t context; /* Where it resumes, while it is switched out */
+#endif
 	void *stack;
 	void (*entry)(void *arg);
 	void *arg;

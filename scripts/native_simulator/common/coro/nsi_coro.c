@@ -7,10 +7,27 @@
 /*
  * Stackful coroutines with the host C library's ucontext: it knows the host's ABI, and
  * which registers and state a context switch must save.
+ *
+ * By default each switch is a swapcontext(). That also saves and restores the signal mask,
+ * with a system call, and (in glibc) the floating point environment.
+ *
+ * With NSI_CORO_SIGLONGJMP, ucontext only starts each coroutine, and each later switch is a
+ * sigsetjmp() and a siglongjmp() which leave the signal mask alone: no system call.
+ * QEMU's coroutines do the same. But:
+ *  - No standard defines a longjmp() to another stack. C libraries just restore the saved
+ *    registers. glibc's fortified longjmp() checks the stack, and refuses: this file must
+ *    be built without _FORTIFY_SOURCE.
+ *  - They do not save the floating point environment (rounding mode, exception flags and
+ *    traps). All coroutines share it, unless NSI_CORO_FP_ENV is defined. Then
+ *    nsi_coro_switch() saves and restores it, which costs time.
  */
 
 #define _GNU_SOURCE
+#if defined(NSI_CORO_SIGLONGJMP)
+#undef _FORTIFY_SOURCE
+#endif
 #include <errno.h>
+#include <fenv.h>
 #include <stdint.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -18,7 +35,7 @@
 #include "nsi_tracing.h"
 
 /*
- * swapcontext() switches what the CPU holds. errno and the C++ runtime's exception state
+ * A switch changes what the CPU holds. errno and the C++ runtime's exception state
  * (if one is linked) are instead thread-local data of the host thread, which all its
  * coroutines share: nsi_coro_switch() keeps each coroutine's own.
  */
@@ -59,6 +76,9 @@ void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg)
 	/* makecontext() passes int arguments only */
 	makecontext(&coro->context, (void (*)(void))start, 2, (unsigned int)(self >> 32),
 		    (unsigned int)self);
+#if defined(NSI_CORO_SIGLONGJMP)
+	coro->resumable = false;
+#endif
 }
 
 void nsi_coro_free(struct nsi_coro *coro)
@@ -76,9 +96,28 @@ void nsi_coro_switch(struct nsi_coro *from, struct nsi_coro *to)
 		saved_eh = *__cxa_get_globals();
 	}
 
+#if defined(NSI_CORO_SIGLONGJMP)
+#if defined(NSI_CORO_FP_ENV)
+	fenv_t saved_fp_env;
+
+	fegetenv(&saved_fp_env);
+#endif
+	from->resumable = true;
+	if (sigsetjmp(from->env, 0) == 0) {
+		if (to->resumable) {
+			siglongjmp(to->env, 1);
+		}
+		setcontext(&to->context);
+		nsi_print_error_and_exit("%s: setcontext() failed\n", __func__);
+	}
+#if defined(NSI_CORO_FP_ENV)
+	fesetenv(&saved_fp_env);
+#endif
+#else
 	if (swapcontext(&from->context, &to->context) != 0) {
 		nsi_print_error_and_exit("%s: swapcontext() failed\n", __func__);
 	}
+#endif
 
 	if (__cxa_get_globals != NULL) {
 		*__cxa_get_globals() = saved_eh;
