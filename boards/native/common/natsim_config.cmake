@@ -22,8 +22,18 @@ if("${LINKER}" STREQUAL "lld")
   target_link_options(native_simulator INTERFACE "-fuse-ld=lld")
 endif()
 
+foreach(component NCE NCT)
+  if(CONFIG_NATIVE_SIMULATOR_${component}_CUSTOM)
+    set(nsi_${component} custom)
+  else()
+    set(nsi_${component} pthreads)
+  endif()
+endforeach()
+
 set(nsi_config_content
   ${nsi_config_content}
+  "NSI_NCE:=${nsi_NCE}"
+  "NSI_NCT:=${nsi_NCT}"
   "NSI_AR:=${CMAKE_AR}"
   "NSI_BUILD_OPTIONS:=$<JOIN:$<TARGET_PROPERTY:native_simulator,INTERFACE_COMPILE_OPTIONS>,\ >"
   "NSI_BUILD_PATH:=${zephyr_build_path}/NSI"

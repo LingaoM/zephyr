@@ -40,6 +40,11 @@ NSI_BUILD_OPTIONS?=${NSI_ARCH} ${NSI_COVERAGE}
 NSI_LINK_OPTIONS?=${NSI_ARCH} ${NSI_COVERAGE}
 NSI_BUILD_C_OPTIONS?=
 NSI_BUILD_CXX_OPTIONS?=
+#  CPU start/stop (NCE) and thread (NCT) emulation: "pthreads" builds common/src/nce.c and nct.c.
+#  With any other value the runner is built without them, and NSI_EXTRA_SRCS must provide
+#  the functions of nce_if.h or nct_if.h
+NSI_NCE?=pthreads
+NSI_NCT?=pthreads
 #  Extra source files to be built in the runner context
 NSI_EXTRA_SRCS?=
 #  Extra include directories to be used while building in the runner context
@@ -82,7 +87,13 @@ no_default:
 
 RUNNER_LIB:=runner.a
 
-SRCS:=$(shell ls ${NSI_PATH}common/src/*.c)
+SRCS:=$(filter-out %/nce.c %/nct.c,$(shell ls ${NSI_PATH}common/src/*.c))
+ifeq (${NSI_NCE},pthreads)
+  SRCS+=${NSI_PATH}common/src/nce.c
+endif
+ifeq (${NSI_NCT},pthreads)
+  SRCS+=${NSI_PATH}common/src/nct.c
+endif
 ifdef NSI_NATIVE
   SRCS+=$(shell ls ${NSI_PATH}native/src/*.c)
 endif

@@ -55,4 +55,45 @@ config NATIVE_SIMULATOR_STATIC_LINKING
 
 	  Static linking depends on all required libraries being available as static libraries.
 
+choice NATIVE_SIMULATOR_NCE
+	prompt "CPU start/stop emulation (NCE)"
+	default NATIVE_SIMULATOR_NCE_PTHREADS
+	help
+	  How the native simulator runner hands execution between the hardware models and the
+	  embedded CPU.
+
+config NATIVE_SIMULATOR_NCE_PTHREADS
+	bool "Host threads"
+	help
+	  The embedded CPU runs in its own host thread. The hardware models' thread and it hand
+	  execution to each other with semaphores.
+
+config NATIVE_SIMULATOR_NCE_CUSTOM
+	bool "Provided by the application"
+	help
+	  Build the runner without nce.c. The application provides the functions of nce_if.h, in a
+	  source file it adds with target_sources(native_simulator INTERFACE <file>).
+
+endchoice
+
+choice NATIVE_SIMULATOR_NCT
+	prompt "Thread emulation (NCT)"
+	default NATIVE_SIMULATOR_NCT_PTHREADS
+	help
+	  How the native simulator runner runs the threads of the embedded OS.
+
+config NATIVE_SIMULATOR_NCT_PTHREADS
+	bool "Host threads"
+	help
+	  Each embedded thread runs in its own host thread. They hand execution to each other
+	  with semaphores, so that only the one the embedded OS selected runs.
+
+config NATIVE_SIMULATOR_NCT_CUSTOM
+	bool "Provided by the application"
+	help
+	  Build the runner without nct.c. The application provides the functions of nct_if.h, in a
+	  source file it adds with target_sources(native_simulator INTERFACE <file>).
+
+endchoice
+
 endif # SOC_POSIX
