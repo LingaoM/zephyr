@@ -88,6 +88,25 @@ config NATIVE_SIMULATOR_NCT_PTHREADS
 	  Each embedded thread runs in its own host thread. They hand execution to each other
 	  with semaphores, so that only the one the embedded OS selected runs.
 
+config NATIVE_SIMULATOR_NCT_COROUTINES
+	bool "Coroutines"
+	depends on NATIVE_SIMULATOR_NUMBER_MCUS = 1
+	depends on !ASAN && !MSAN
+	help
+	  Each embedded thread is a coroutine in the host thread of the embedded CPU. A context
+	  switch changes stack and registers in that host thread, without the host's scheduler.
+	  Applications which switch context very often run several times faster.
+
+	  The embedded OS selects which thread runs, as with host threads. But:
+	  - A debugger shows one host thread, with the embedded thread which is running.
+	    It does not show the other embedded threads.
+	  - All embedded threads share the host thread's thread-local storage.
+	    Only errno and the C++ exception state are saved and restored on context switches.
+	  - Sanitizers and Valgrind do not know of the switches.
+	  - The host C library must have getcontext(), makecontext() and swapcontext().
+	    glibc has them, musl does not.
+	  - It is not tested with several MCUs.
+
 config NATIVE_SIMULATOR_NCT_CUSTOM
 	bool "Provided by the application"
 	help

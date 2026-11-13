@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) 2026 Raúl Hernández López
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Stackful coroutines: execution contexts with their own stack. One runs only when another
+ * switches to it, on that one's host thread, until it switches to another itself.
+ */
+#ifndef NSI_COMMON_CORO_NSI_CORO_H
+#define NSI_COMMON_CORO_NSI_CORO_H
+
+#include <ucontext.h>
+
+/* As a host thread's. It is only reserved: the host commits the pages that are used. */
+#define NSI_CORO_STACK_SIZE (8 * 1024 * 1024)
+
+struct nsi_coro {
+	ucontext_t context; /* Where it resumes, while it is switched out */
+	void *stack;
+	void (*entry)(void *arg);
+	void *arg;
+};
+
+/* Give <coro> a stack. The first switch to it calls <entry>, which must not return. */
+void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg);
+
+/* Free the stack of a coroutine which is not running. */
+void nsi_coro_free(struct nsi_coro *coro);
+
+/*
+ * Suspend the running code, saving where it resumes in <from>, and resume <to>.
+ * <from> needs no nsi_coro_create(): it can be the host thread's own context.
+ */
+void nsi_coro_switch(struct nsi_coro *from, struct nsi_coro *to);
+
+#endif /* NSI_COMMON_CORO_NSI_CORO_H */

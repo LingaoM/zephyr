@@ -41,6 +41,7 @@ NSI_LINK_OPTIONS?=${NSI_ARCH} ${NSI_COVERAGE}
 NSI_BUILD_C_OPTIONS?=
 NSI_BUILD_CXX_OPTIONS?=
 #  CPU start/stop (NCE) and thread (NCT) emulation: "pthreads" builds common/src/nce.c and nct.c.
+#  NSI_NCT=coroutines builds common/coro/nct_coro.c instead.
 #  With any other value the runner is built without them, and NSI_EXTRA_SRCS must provide
 #  the functions of nce_if.h or nct_if.h
 NSI_NCE?=pthreads
@@ -93,6 +94,12 @@ ifeq (${NSI_NCE},pthreads)
 endif
 ifeq (${NSI_NCT},pthreads)
   SRCS+=${NSI_PATH}common/src/nct.c
+endif
+ifeq (${NSI_NCT},coroutines)
+  SRCS+=${NSI_PATH}common/coro/nct_coro.c
+endif
+ifneq ($(filter coroutines,${NSI_NCE} ${NSI_NCT}),)
+  SRCS+=${NSI_PATH}common/coro/nsi_coro.c
 endif
 ifdef NSI_NATIVE
   SRCS+=$(shell ls ${NSI_PATH}native/src/*.c)
