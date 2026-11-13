@@ -68,6 +68,20 @@ config NATIVE_SIMULATOR_NCE_PTHREADS
 	  The embedded CPU runs in its own host thread. The hardware models' thread and it hand
 	  execution to each other with semaphores.
 
+config NATIVE_SIMULATOR_NCE_COROUTINES
+	bool "Coroutines"
+	depends on NATIVE_SIMULATOR_NCT_COROUTINES || NATIVE_SIMULATOR_NCT_CUSTOM
+	depends on NATIVE_SIMULATOR_NUMBER_MCUS = 1
+	help
+	  The embedded CPU is a coroutine in the hardware models' host thread. Waking and
+	  halting the CPU switch stack and registers in that host thread, without the host's
+	  scheduler. Applications whose CPU wakes very often (many timer or hardware events,
+	  each with little work) run several times faster.
+
+	  The embedded software must stay in that host thread, so the threads cannot be host
+	  threads. The whole simulation is then one host thread:
+	  see NATIVE_SIMULATOR_NCT_COROUTINES for what that changes.
+
 config NATIVE_SIMULATOR_NCE_CUSTOM
 	bool "Provided by the application"
 	help

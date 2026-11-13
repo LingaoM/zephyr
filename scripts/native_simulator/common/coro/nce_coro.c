@@ -1,0 +1,120 @@
+/*
+ * Copyright (c) 2026 Raúl Hernández López
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Native simulator CPU start/stop emulation with coroutines, instead of nce.c's host threads.
+ *
+ * nce.c runs the embedded CPU in its own host thread. That thread and the hardware models'
+ * thread hand execution to each other with semaphores, so the host's scheduler takes part
+ * each time the CPU wakes or halts.
+ *
+ * Here the embedded CPU is a coroutine in the hardware models' host thread. Waking the CPU
+ * switches to it, and halting it switches back.
+ *
+ * So the embedded software must stay in that host thread: it requires an NCT which does too,
+ * like nct_coro.c. What differs from nce.c for the user is described there.
+ */
+
+#include <stdbool.h>
+#include <stdlib.h>
+#include "nce_if.h"
+#include "nsi_coro.h"
+#include "nsi_main.h"
+#include "nsi_tracing.h"
+
+struct nce {
+	struct nsi_coro cpu; /* Where the CPU resumes: its boot code, or where it halted */
+	struct nsi_coro hw;  /* Where the hardware models resume when the CPU halts */
+	bool cpu_halted;
+	bool terminate;
+	void (*start_routine)(void);
+};
+
+static void nce_boot(void *this_arg)
+{
+	struct nce *this = this_arg;
+
+	this->start_routine();
+}
+
+/* Initialize an instance of the CPU emulator */
+void *nce_init(void)
+{
+	struct nce *this = calloc(1, sizeof(*this));
+
+	if (this == NULL) {
+		nsi_print_error_and_exit("%s: Can't allocate memory\n", __func__);
+	}
+	this->cpu_halted = true;
+	return this;
+}
+
+/*
+ * Called by the hardware models, with the CPU halted: nothing to do.
+ * Called by the embedded software: resume the hardware models, which then exit. Never return.
+ */
+void nce_terminate(void *this_arg)
+{
+	struct nce *this = this_arg;
+
+	if ((this == NULL) || this->cpu_halted) {
+		return;
+	}
+	this->terminate = true;
+	this->cpu_halted = true;
+	nsi_coro_switch(&this->cpu, &this->hw);
+}
+
+/*
+ * Boot the CPU: run <start_routine> on a new stack, and return when the embedded software
+ * first calls nce_halt_cpu().
+ */
+void nce_boot_cpu(void *this_arg, void (*start_routine)(void))
+{
+	struct nce *this = this_arg;
+
+	this->start_routine = start_routine;
+	nsi_coro_create(&this->cpu, nce_boot, this);
+	nce_wake_cpu(this);
+}
+
+/* Halt the CPU: resume the hardware models, and return when they call nce_wake_cpu(). */
+void nce_halt_cpu(void *this_arg)
+{
+	struct nce *this = this_arg;
+
+	if (this->cpu_halted) {
+		nsi_print_error_and_exit("Programming error on: %s ",
+					 "This CPU was already halted\n");
+	}
+	this->cpu_halted = true;
+	nsi_coro_switch(&this->cpu, &this->hw);
+}
+
+/* Wake the CPU: resume the embedded software, and return when it calls nce_halt_cpu(). */
+void nce_wake_cpu(void *this_arg)
+{
+	struct nce *this = this_arg;
+
+	if (!this->cpu_halted) {
+		nsi_print_error_and_exit("Programming error on: %s ",
+					 "This CPU was already awake\n");
+	}
+	this->cpu_halted = false;
+	nsi_coro_switch(&this->hw, &this->cpu);
+
+	if (this->terminate) {
+		nsi_exit(0);
+	}
+}
+
+/* Return 0 if the CPU is sleeping (or terminated), and !=0 if the CPU is running */
+int nce_is_cpu_running(void *this_arg)
+{
+	struct nce *this = this_arg;
+
+	return (this != NULL) && !this->cpu_halted;
+}
