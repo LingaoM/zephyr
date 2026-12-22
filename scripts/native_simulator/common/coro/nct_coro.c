@@ -24,17 +24,30 @@
  *    about each switch. This code does not tell them.
  */
 
+#include <limits.h>
 #include <stdlib.h>
 #include "nct_if.h"
 #include "nsi_coro.h"
 #include "nsi_tracing.h"
+#if defined(NSI_CORO_GUEST_STACK)
+#include "nct_coro_if.h"
+#include "posix_guest_stack.h"
+#endif
+
+struct nct_slot {
+	struct nsi_coro *thread;
+	int id;
+};
 
 struct nct {
 	void (*entry)(void *payload);
-	struct nsi_coro **threads; /* By thread index. NULL once aborted */
+	struct nct_slot *threads;
 	int n_threads;
+	int next_id;
 	struct nsi_coro *running;
+#if !defined(NSI_CORO_GUEST_STACK)
 	struct nsi_coro boot;      /* Whoever starts the first thread. Never resumed */
+#endif
 	struct nsi_coro *zombie;   /* Aborted while running. Freed once another one runs */
 };
 
@@ -48,9 +61,13 @@ static void *nct_alloc(void *old, size_t size)
 	return new;
 }
 
-static void nct_free(struct nsi_coro *thread)
+static void nct_free(void *arg)
 {
+	struct nsi_coro *thread = arg;
+
+#if !defined(NSI_CORO_GUEST_STACK)
 	nsi_coro_free(thread);
+#endif
 	free(thread);
 }
 
@@ -63,7 +80,11 @@ static void nct_switch_to(struct nct *this, struct nsi_coro *to)
 
 	/* Resumed, so this is not running on the stack of a thread which aborted itself */
 	if (this->zombie != NULL) {
+#if defined(NSI_CORO_GUEST_STACK)
+		posix_call_on_host_stack(nct_free, this->zombie);
+#else
 		nct_free(this->zombie);
+#endif
 		this->zombie = NULL;
 	}
 }
@@ -77,19 +98,67 @@ void *nct_init(void (*fptr)(void *))
 	struct nct *this = nct_alloc(NULL, sizeof(*this));
 
 	*this = (struct nct){.entry = fptr};
+#if !defined(NSI_CORO_GUEST_STACK)
 	this->running = &this->boot;
+#endif
 	return this;
 }
 
-/*
- * The host frees the stacks when the process exits. They cannot be freed here: this may
- * be running on one of them, or the host thread of the CPU may be blocked on one.
- */
 void nct_clean_up(void *this_arg)
 {
+#if defined(NSI_CORO_GUEST_STACK)
+	struct nct *this = this_arg;
+
+	if (this == NULL) {
+		return;
+	}
+
+	for (int i = 0; i < this->n_threads; i++) {
+		if (this->threads[i].thread != NULL) {
+			nct_free(this->threads[i].thread);
+		}
+	}
+	if (this->zombie != NULL) {
+		nct_free(this->zombie);
+	}
+	free(this->threads);
+	free(this);
+#else
+	/* Cleanup may run on a coroutine stack. Process exit will release it. */
 	(void)this_arg;
+#endif
 }
 
+static int nct_add_thread(struct nct *this, struct nsi_coro *thread)
+{
+	int slot = 0;
+
+	if (this->next_id == INT_MAX) {
+		nsi_print_error_and_exit("%s: Coroutine thread ID exhausted\n", __func__);
+	}
+
+	/* Reuse an aborted thread's slot while keeping the diagnostic ID unique. */
+	while (slot < this->n_threads && this->threads[slot].thread != NULL) {
+		slot++;
+	}
+	if (slot == this->n_threads) {
+		this->threads = nct_alloc(this->threads, ((size_t)slot + 1U) * sizeof(*this->threads));
+		this->n_threads++;
+	}
+	this->threads[slot] = (struct nct_slot){.thread = thread, .id = this->next_id++};
+	return slot;
+}
+
+#if defined(NSI_CORO_GUEST_STACK)
+int nct_new_thread_on_stack(void *this_arg, void *payload, void *stack, size_t size)
+{
+	struct nct *this = this_arg;
+	struct nsi_coro *thread = nct_alloc(NULL, sizeof(*thread));
+
+	nsi_coro_init_on_stack(thread, stack, size, this->entry, payload);
+	return nct_add_thread(this, thread);
+}
+#else
 /* Create a thread, which runs when it is first swapped to. Return its index. */
 int nct_new_thread(void *this_arg, void *payload)
 {
@@ -97,17 +166,19 @@ int nct_new_thread(void *this_arg, void *payload)
 	struct nsi_coro *thread = nct_alloc(NULL, sizeof(*thread));
 
 	nsi_coro_create(thread, this->entry, payload);
-	this->threads = nct_alloc(this->threads, (this->n_threads + 1) * sizeof(*this->threads));
-	this->threads[this->n_threads] = thread;
-	return this->n_threads++;
+	return nct_add_thread(this, thread);
 }
+#endif
 
 /* Let the first embedded thread run. The caller's context is abandoned: this never returns. */
 void nct_first_thread_start(void *this_arg, int next_allowed_thread_nbr)
 {
 	struct nct *this = this_arg;
 
-	nct_switch_to(this, this->threads[next_allowed_thread_nbr]);
+#if defined(NSI_CORO_GUEST_STACK)
+	this->running = nsi_coro_boot_context();
+#endif
+	nct_switch_to(this, this->threads[next_allowed_thread_nbr].thread);
 }
 
 /*
@@ -117,7 +188,7 @@ void nct_first_thread_start(void *this_arg, int next_allowed_thread_nbr)
 void nct_swap_threads(void *this_arg, int next_allowed_thread_nbr)
 {
 	struct nct *this = this_arg;
-	struct nsi_coro *next = this->threads[next_allowed_thread_nbr];
+	struct nsi_coro *next = this->threads[next_allowed_thread_nbr].thread;
 
 	if (next != this->running) {
 		nct_switch_to(this, next);
@@ -131,12 +202,12 @@ void nct_swap_threads(void *this_arg, int next_allowed_thread_nbr)
 void nct_abort_thread(void *this_arg, int thread_idx)
 {
 	struct nct *this = this_arg;
-	struct nsi_coro *thread = this->threads[thread_idx];
+	struct nsi_coro *thread = this->threads[thread_idx].thread;
 
 	if (thread == NULL) {
 		return;
 	}
-	this->threads[thread_idx] = NULL;
+	this->threads[thread_idx].thread = NULL;
 
 	if (thread != this->running) {
 		nct_free(thread);
@@ -150,9 +221,9 @@ void nct_abort_thread(void *this_arg, int thread_idx)
 
 int nct_get_unique_thread_id(void *this_arg, int thread_idx)
 {
-	(void)this_arg;
+	struct nct *this = this_arg;
 
-	return thread_idx;
+	return this->threads[thread_idx].id;
 }
 
 /* Coroutines have no name that a host tool could show */
@@ -169,7 +240,8 @@ void nct_get_thread_stack(void *this_arg, int thread_idx, void **stack_addr,
 			  unsigned long *stack_size)
 {
 	struct nct *this = this_arg;
+	struct nsi_coro *thread = this->threads[thread_idx].thread;
 
-	*stack_addr = this->threads[thread_idx]->stack;
-	*stack_size = NSI_CORO_STACK_SIZE;
+	*stack_addr = thread->stack;
+	*stack_size = thread->stack_size;
 }

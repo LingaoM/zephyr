@@ -123,10 +123,12 @@ void posix_irq_handler(void)
 	}
 
 	if (IS_ENABLED(CONFIG_ARCH_POSIX_USE_GUEST_STACK) && outermost) {
-		/* Start the interrupt bridge from the pthread stack so ISR host calls
-		 * return to that stack as well.
-		 */
-		posix_call_on_host_stack(dispatch_on_irq_stack, &dispatch);
+		if (IS_ENABLED(CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK)) {
+			dispatch_on_irq_stack(&dispatch);
+		} else {
+			/* Start on the pthread stack so ISR host calls return to it. */
+			posix_call_on_host_stack(dispatch_on_irq_stack, &dispatch);
+		}
 	} else {
 		dispatch_pending_irqs(&dispatch);
 	}

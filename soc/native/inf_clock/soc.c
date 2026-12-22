@@ -123,7 +123,13 @@ void posix_boot_cpu(void)
 {
 	nce_st = nce_init();
 	posix_arch_init();
+#if defined(CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK)
+	/* Use the interrupt stack during boot, as on a hardware target. */
+	nce_boot_cpu_on_stack(nce_st, &z_cstart, K_KERNEL_STACK_BUFFER(z_interrupt_stacks[0]),
+			      K_KERNEL_STACK_SIZEOF(z_interrupt_stacks[0]));
+#else
 	nce_boot_cpu(nce_st, &z_cstart);
+#endif
 }
 
 /**
@@ -134,6 +140,7 @@ void posix_boot_cpu(void)
 void posix_soc_clean_up(void)
 {
 	nce_terminate(nce_st);
+	nce_st = NULL;
 	posix_arch_clean_up();
 	run_native_tasks(_NATIVE_ON_EXIT_LEVEL);
 }

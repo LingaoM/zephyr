@@ -71,7 +71,12 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 
 	thread->callee_saved.thread_status = thread_status;
 
-	thread_status->thread_idx = posix_new_thread((void *)thread_status);
+#ifdef CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK
+	thread_status->thread_idx = posix_new_thread_on_stack(
+		thread_status, (void *)base, (uintptr_t)thread_status - base);
+#else
+	thread_status->thread_idx = posix_new_thread(thread_status);
+#endif
 
 #ifdef CONFIG_ARCH_POSIX_UPDATE_STACK_INFO
 	/*
@@ -146,7 +151,7 @@ static void posix_guest_thread_entry(void *arg)
 
 void posix_arch_thread_entry(void *pa_thread_status)
 {
-#ifdef CONFIG_ARCH_POSIX_USE_GUEST_STACK
+#if defined(CONFIG_ARCH_POSIX_USE_GUEST_STACK) && !defined(CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK)
 	/* The main thread enters here before post-kernel initialization. */
 	uintptr_t base = posix_guest_stack_base(_current);
 

@@ -22,9 +22,9 @@ extern "C" {
 
 void *nct_init(void (*fptr)(void *));
 void nct_clean_up(void *this);
-__hostcall void nct_swap_threads(void *this, int next_allowed_thread_nbr);
+void nct_swap_threads(void *this, int next_allowed_thread_nbr);
 void nct_first_thread_start(void *this, int next_allowed_thread_nbr);
-__hostcall int nct_new_thread(void *this, void *payload);
+int nct_new_thread(void *this, void *payload);
 __hostcall void nct_abort_thread(void *this, int thread_idx);
 int nct_get_unique_thread_id(void *this, int thread_idx);
 __hostcall int nct_thread_name_set(void *this, int thread_idx, const char *str);

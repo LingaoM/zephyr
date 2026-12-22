@@ -13,6 +13,7 @@
 
 #include <setjmp.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <ucontext.h>
 
 /* As a host thread's. It is only reserved: the host commits the pages that are used. */
@@ -27,12 +28,19 @@ struct nsi_coro {
 	ucontext_t context; /* Where it resumes, while it is switched out */
 #endif
 	void *stack;
+	size_t stack_size;
 	void (*entry)(void *arg);
 	void *arg;
 };
 
 /* Give <coro> a stack. The first switch to it calls <entry>, which must not return. */
 void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg);
+void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
+			   void (*entry)(void *arg), void *arg);
+
+#if defined(NSI_CORO_GUEST_STACK)
+struct nsi_coro *nsi_coro_boot_context(void);
+#endif
 
 /* Free the stack of a coroutine which is not running. */
 void nsi_coro_free(struct nsi_coro *coro);

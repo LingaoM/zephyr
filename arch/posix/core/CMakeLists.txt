@@ -37,7 +37,17 @@ if(CONFIG_ARCH_POSIX_USE_GUEST_STACK)
   # Calls through the variadic trace front ends must reach the hostcall from the guest image.
   zephyr_library_sources("${NSI_DIR}/common/src/nsi_trace_varg.c")
 
-  target_sources(native_simulator INTERFACE dual_stack_host.c)
+  if(CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK)
+    target_compile_options(native_simulator INTERFACE -DNSI_CORO_GUEST_STACK)
+    set_property(TARGET native_simulator APPEND PROPERTY HOSTCALL_HEADERS
+      "${NSI_DIR}/common/src/include/nct_coro_if.h"
+    )
+  else()
+    target_sources(native_simulator INTERFACE dual_stack_host.c)
+    set_property(TARGET native_simulator APPEND PROPERTY HOSTCALL_HEADERS
+      "${CMAKE_CURRENT_SOURCE_DIR}/../include/posix_pthread_hostcalls.h"
+    )
+  endif()
   target_compile_options(native_simulator INTERFACE
     "-I${CMAKE_CURRENT_SOURCE_DIR}/../include"
   )

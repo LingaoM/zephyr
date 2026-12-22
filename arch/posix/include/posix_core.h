@@ -56,6 +56,7 @@ void posix_arch_clean_up(void);
 void posix_swap(int next_allowed_thread_nbr, int this_th_nbr);
 void posix_main_thread_start(int next_allowed_thread_nbr);
 int posix_new_thread(void *payload);
+int posix_new_thread_on_stack(void *payload, void *stack, size_t size);
 void posix_abort_thread(int thread_idx);
 int posix_arch_get_unique_thread_id(int thread_idx);
 int posix_arch_thread_name_set(int thread_idx, const char *str);

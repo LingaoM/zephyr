@@ -24,11 +24,15 @@ config ARCH_POSIX_USE_GUEST_STACK
 	depends on BOARD_NATIVE_SIM && NATIVE_SIMULATOR_NUMBER_MCUS = 1
 	depends on THREAD_STACK_INFO && !ARCH_POSIX_UPDATE_STACK_INFO
 	depends on !ASAN && !MSAN
+	depends on (NATIVE_SIMULATOR_NCE_PTHREADS && NATIVE_SIMULATOR_NCT_PTHREADS) || \
+		   (NATIVE_SIMULATOR_NCE_COROUTINES && NATIVE_SIMULATOR_NCT_COROUTINES)
 	help
 	  Run threads on their Zephyr stacks and simulated interrupts on the
-	  dedicated Zephyr interrupt stack. Use the pthread stack for simulator
-	  scheduling and bridged host calls. The Linux backend uses ucontext
-	  with glibc.
+	  dedicated Zephyr interrupt stack. Bridged host calls use a host stack.
+	  With the coroutine backend, all threads share the runner's host stack.
+
+config ARCH_POSIX_COROUTINE_GUEST_STACK
+	def_bool ARCH_POSIX_USE_GUEST_STACK && NATIVE_SIMULATOR_NCT_COROUTINES
 
 config ARCH_POSIX_RECOMMENDED_STACK_SIZE
 	int

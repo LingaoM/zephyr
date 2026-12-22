@@ -29,8 +29,10 @@
 #include <errno.h>
 #include <fenv.h>
 #include <stdint.h>
+#if !defined(NSI_CORO_GUEST_STACK)
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 #include "nsi_coro.h"
 #include "nsi_tracing.h"
 
@@ -45,9 +47,9 @@ struct cxa_eh_globals {
 };
 struct cxa_eh_globals *__cxa_get_globals(void) __attribute__((weak));
 
-static void start(unsigned int high, unsigned int low)
+static void start_coro(void *arg)
 {
-	struct nsi_coro *coro = (struct nsi_coro *)(uintptr_t)(((uint64_t)high << 32) | low);
+	struct nsi_coro *coro = arg;
 
 	if (__cxa_get_globals != NULL) {
 		*__cxa_get_globals() = (struct cxa_eh_globals){0};
@@ -56,35 +58,63 @@ static void start(unsigned int high, unsigned int low)
 	nsi_print_error_and_exit("%s: The coroutine's entry function returned\n", __func__);
 }
 
-void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg)
+static void start(int high, int low)
 {
-	uint64_t self = (uintptr_t)coro;
+	start_coro((void *)(uintptr_t)(((uint64_t)(uint32_t)high << 32) | (uint32_t)low));
+}
 
-	/* The lowest page is a guard: a stack overflow faults instead of corrupting memory */
-	coro->stack = mmap(NULL, NSI_CORO_STACK_SIZE, PROT_READ | PROT_WRITE,
-			   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-	if ((coro->stack == MAP_FAILED) ||
-	    (mprotect(coro->stack, sysconf(_SC_PAGESIZE), PROT_NONE) != 0) ||
-	    (getcontext(&coro->context) != 0)) {
-		nsi_print_error_and_exit("%s: Cannot create a coroutine\n", __func__);
+void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
+			   void (*entry)(void *arg), void *arg)
+{
+	if (stack == NULL || size < 32U || size > UINTPTR_MAX - (uintptr_t)stack) {
+		nsi_print_error_and_exit("%s: Invalid coroutine stack range\n", __func__);
 	}
+
+	coro->stack = stack;
+	coro->stack_size = size;
 	coro->entry = entry;
 	coro->arg = arg;
+
+	uint64_t self = (uintptr_t)coro;
+	int saved_errno = errno;
+
+	if (getcontext(&coro->context) != 0) {
+		nsi_print_error_and_exit("%s: Cannot get coroutine context\n", __func__);
+	}
 	coro->context.uc_link = NULL;
-	coro->context.uc_stack.ss_sp = coro->stack;
-	coro->context.uc_stack.ss_size = NSI_CORO_STACK_SIZE;
+	coro->context.uc_stack.ss_sp = stack;
+	coro->context.uc_stack.ss_size = size;
+	coro->context.uc_stack.ss_flags = 0;
 	/* makecontext() passes int arguments only */
-	makecontext(&coro->context, (void (*)(void))start, 2, (unsigned int)(self >> 32),
-		    (unsigned int)self);
+	errno = 0;
+	makecontext(&coro->context, (void (*)(void))start, 2, (int)(self >> 32), (int)self);
+	if (errno != 0) {
+		nsi_print_error_and_exit("%s: Cannot initialize coroutine context\n", __func__);
+	}
+	errno = saved_errno;
 #if defined(NSI_CORO_SIGLONGJMP)
 	coro->resumable = false;
 #endif
 }
 
+#if !defined(NSI_CORO_GUEST_STACK)
+void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg)
+{
+	/* The lowest page is a guard. */
+	void *stack = mmap(NULL, NSI_CORO_STACK_SIZE, PROT_READ | PROT_WRITE,
+			   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+
+	if (stack == MAP_FAILED || mprotect(stack, sysconf(_SC_PAGESIZE), PROT_NONE) != 0) {
+		nsi_print_error_and_exit("%s: Cannot map a coroutine stack\n", __func__);
+	}
+	nsi_coro_init_on_stack(coro, stack, NSI_CORO_STACK_SIZE, entry, arg);
+}
+
 void nsi_coro_free(struct nsi_coro *coro)
 {
-	munmap(coro->stack, NSI_CORO_STACK_SIZE);
+	munmap(coro->stack, coro->stack_size);
 }
+#endif
 
 void nsi_coro_switch(struct nsi_coro *from, struct nsi_coro *to)
 {
