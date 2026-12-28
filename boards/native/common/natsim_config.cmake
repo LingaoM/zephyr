@@ -62,6 +62,13 @@ if(CONFIG_ARCH_POSIX_USE_GUEST_STACK)
   list(APPEND nsi_config_content "NSI_GUEST_STACK:=1")
 endif()
 
+if(CONFIG_NATIVE_SIM_ASYNC_IRQ)
+  if(NOT EXISTS "${NSI_DIR}/common/src/nsi_async_irq.c")
+    message(FATAL_ERROR "Select a native simulator with asynchronous IRQ support via NSI_DIR")
+  endif()
+  list(APPEND nsi_config_content "NSI_ASYNC_IRQ:=1")
+endif()
+
 string(REPLACE ";" "\n" nsi_config_content "${nsi_config_content}")
 
 file(GENERATE OUTPUT "${zephyr_build_path}/NSI/nsi_config"

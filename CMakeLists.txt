@@ -2152,7 +2152,7 @@ if(CONFIG_BUILD_OUTPUT_EXE)
     ALL
     COMMENT "Building native simulator runner, and linking final executable"
     COMMAND
-    ${MAKE} -f ${ZEPHYR_BASE}/scripts/native_simulator/Makefile all --warn-undefined-variables
+    ${MAKE} -f ${NSI_DIR}/Makefile all --warn-undefined-variables
       -r NSI_CONFIG_FILE=${APPLICATION_BINARY_DIR}/zephyr/NSI/nsi_config
     # nsi_config is created by the board cmake file
     DEPENDS ${logical_target_for_zephyr_elf}

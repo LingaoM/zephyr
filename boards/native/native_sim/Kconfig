@@ -17,8 +17,20 @@ if BOARD_NATIVE_SIM
 
 comment "Native Simulator (Single Core) options"
 
+config NATIVE_SIM_ASYNC_IRQ
+	bool "Allow asynchronous timer and device interrupts"
+	depends on (NATIVE_SIMULATOR_NCE_PTHREADS && NATIVE_SIMULATOR_NCT_PTHREADS) || \
+		(NATIVE_SIMULATOR_NCE_COROUTINES && NATIVE_SIMULATOR_NCT_COROUTINES)
+	depends on NATIVE_SIMULATOR_NUMBER_MCUS = 1 && TICKLESS_KERNEL
+	depends on !ARCH_POSIX_LIBFUZZER
+	help
+	  Use the host monotonic clock and reserve SIGUSR1 for the timer and
+	  external device interrupts. With either pthreads or coroutines,
+	  interrupts can preempt a thread that never yields.
+
 config NATIVE_SIM_SLOWDOWN_TO_REAL_TIME
 	bool "Slow down execution to real time"
+	depends on !NATIVE_SIM_ASYNC_IRQ
 	default n if ARCH_POSIX_LIBFUZZER
 	default y if NATIVE_SIMULATOR_PREFER_REAL_TIME || !TEST
 	help
