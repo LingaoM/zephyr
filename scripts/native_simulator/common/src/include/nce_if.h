@@ -6,6 +6,7 @@
 #ifndef NSI_COMMON_SRC_INCL_NCE_IF_H
 #define NSI_COMMON_SRC_INCL_NCE_IF_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -25,6 +26,8 @@ void nce_terminate(void *this);
 void nce_boot_cpu(void *this, void (*start_routine)(void));
 void nce_boot_cpu_on_stack(void *state, void (*start_routine)(void), void *stack, size_t size);
 void nce_halt_cpu(void *this);
+void nce_halt_cpu_atomic(void *this, void (*unlock)(void));
+bool nce_defer_irq(void *this);
 void nce_wake_cpu(void *this);
 int nce_is_cpu_running(void *this);
 

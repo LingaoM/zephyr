@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include "nce_if.h"
+#include "nce_idle.h"
 #include "nsi_coro.h"
 #include "nsi_main.h"
 #include "nsi_tracing.h"
@@ -58,6 +59,7 @@ struct nce {
 	struct nsi_coro cpu; /* Where the CPU resumes: its boot code, or where it halted */
 	struct nsi_coro hw;  /* Where the hardware models resume when the CPU halts */
 	bool cpu_halted;
+	struct nce_idle idle;
 	bool terminate;
 	void (*start_routine)(void);
 };
@@ -139,6 +141,20 @@ void nce_halt_cpu(void *this_arg)
 	}
 	this->cpu_halted = true;
 	nsi_coro_switch(&this->cpu, &this->hw);
+}
+
+bool nce_defer_irq(void *this_arg)
+{
+	struct nce *this = this_arg;
+
+	return nce_idle_defer(&this->idle);
+}
+
+void nce_halt_cpu_atomic(void *this_arg, void (*unlock)(void))
+{
+	struct nce *this = this_arg;
+
+	nce_idle_halt(&this->idle, this, unlock);
 }
 
 /* Wake the CPU: resume the embedded software, and return when it calls nce_halt_cpu(). */

@@ -24,6 +24,7 @@
 #include <errno.h>
 #include "nsi_utils.h"
 #include "nce_if.h"
+#include "nce_idle.h"
 #include "nsi_safe_call.h"
 
 #ifdef NSI_GUEST_STACK
@@ -60,6 +61,7 @@ struct nce_status_t {
 	sem_t sem_sw; /* Semaphore to hold the CPU/SW thread(s) */
 	sem_t sem_hw; /* Semaphore to hold the HW thread */
 	bool cpu_halted;
+	struct nce_idle idle;
 	bool terminate; /* Are we terminating the program == cleaning up */
 	void (*start_routine)(void);
 };
@@ -226,6 +228,20 @@ void nce_halt_cpu(void *this_arg)
 	NSI_SAFE_CALL(nce_sem_rewait(&this->sem_sw));
 
 	NCE_DEBUG("CPU awaken, HW thread held\n");
+}
+
+bool nce_defer_irq(void *this_arg)
+{
+	struct nce_status_t *this = this_arg;
+
+	return nce_idle_defer(&this->idle);
+}
+
+void nce_halt_cpu_atomic(void *this_arg, void (*unlock)(void))
+{
+	struct nce_status_t *this = this_arg;
+
+	nce_idle_halt(&this->idle, this, unlock);
 }
 
 /*
