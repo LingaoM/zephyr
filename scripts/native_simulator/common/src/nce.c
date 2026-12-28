@@ -26,6 +26,36 @@
 #include "nce_if.h"
 #include "nsi_safe_call.h"
 
+#ifdef NSI_GUEST_STACK
+#include "nsi_guest_stack.h"
+#include "posix_guest_stack.h"
+
+/* A worker can park inside a host call while another pthread runs. */
+static _Thread_local struct nsi_stack_bridge *active;
+
+struct nsi_stack_bridge *nsi_stack_current(void)
+{
+	return active;
+}
+
+static void start_thread(void *stack, size_t size, void (*entry)(void *arg), void *arg)
+{
+	struct nsi_stack_call thread;
+
+	nsi_stack_init_call(&thread, stack, size, entry, arg);
+	nsi_stack_resume(&active, &thread.callee, &thread.caller);
+}
+
+void posix_run_on_guest_stack(void *stack, size_t size, void (*entry)(void *arg), void *arg)
+{
+	if (active == NULL) {
+		start_thread(stack, size, entry, arg);
+	} else {
+		nsi_stack_run_irq(stack, size, entry, arg);
+	}
+}
+#endif
+
 struct nce_status_t {
 	sem_t sem_sw; /* Semaphore to hold the CPU/SW thread(s) */
 	sem_t sem_hw; /* Semaphore to hold the HW thread */

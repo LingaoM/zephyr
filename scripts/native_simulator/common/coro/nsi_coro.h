@@ -38,7 +38,7 @@ void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg)
 void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
 			   void (*entry)(void *arg), void *arg);
 
-#if defined(NSI_CORO_GUEST_STACK)
+#if defined(NSI_GUEST_STACK)
 struct nsi_coro *nsi_coro_boot_context(void);
 #endif
 

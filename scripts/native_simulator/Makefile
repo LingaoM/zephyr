@@ -47,6 +47,8 @@ NSI_BUILD_CXX_OPTIONS?=
 #  the functions of nce_if.h or nct_if.h
 NSI_NCE?=pthreads
 NSI_NCT?=pthreads
+#  Use caller-provided thread and interrupt stacks.
+NSI_GUEST_STACK?=0
 #  Extra source files to be built in the runner context
 NSI_EXTRA_SRCS?=
 #  Extra include directories to be used while building in the runner context
@@ -89,7 +91,14 @@ no_default:
 
 RUNNER_LIB:=runner.a
 
-SRCS:=$(filter-out %/nce.c %/nct.c,$(shell ls ${NSI_PATH}common/src/*.c))
+SRCS:=$(filter-out %/nce.c %/nct.c %/nsi_guest_stack.c,$(shell ls ${NSI_PATH}common/src/*.c))
+ifeq (${NSI_GUEST_STACK},1)
+  ifeq ($(filter pthreads:pthreads:1 coroutines:coroutines:1,${NSI_NCE}:${NSI_NCT}:${NSI_N_CPUS}),)
+    $(error NSI_GUEST_STACK requires one CPU and matching NCE/NCT backends)
+  endif
+  CFLAGS+=-DNSI_GUEST_STACK
+  SRCS+=${NSI_PATH}common/src/nsi_guest_stack.c
+endif
 ifeq (${NSI_NCE},pthreads)
   SRCS+=${NSI_PATH}common/src/nce.c
 endif
@@ -102,7 +111,7 @@ endif
 ifeq (${NSI_NCT},coroutines)
   SRCS+=${NSI_PATH}common/coro/nct_coro.c
 endif
-ifneq ($(filter coroutines,${NSI_NCE} ${NSI_NCT}),)
+ifneq ($(filter coroutines,${NSI_NCE} ${NSI_NCT})$(filter 1,${NSI_GUEST_STACK}),)
   SRCS+=${NSI_PATH}common/coro/nsi_coro.c
 endif
 ifdef NSI_NATIVE

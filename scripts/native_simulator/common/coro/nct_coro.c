@@ -29,7 +29,7 @@
 #include "nct_if.h"
 #include "nsi_coro.h"
 #include "nsi_tracing.h"
-#if defined(NSI_CORO_GUEST_STACK)
+#if defined(NSI_GUEST_STACK)
 #include "nct_coro_if.h"
 #include "posix_guest_stack.h"
 #endif
@@ -45,7 +45,7 @@ struct nct {
 	int n_threads;
 	int next_id;
 	struct nsi_coro *running;
-#if !defined(NSI_CORO_GUEST_STACK)
+#if !defined(NSI_GUEST_STACK)
 	struct nsi_coro boot;      /* Whoever starts the first thread. Never resumed */
 #endif
 	struct nsi_coro *zombie;   /* Aborted while running. Freed once another one runs */
@@ -65,7 +65,7 @@ static void nct_free(void *arg)
 {
 	struct nsi_coro *thread = arg;
 
-#if !defined(NSI_CORO_GUEST_STACK)
+#if !defined(NSI_GUEST_STACK)
 	nsi_coro_free(thread);
 #endif
 	free(thread);
@@ -80,7 +80,7 @@ static void nct_switch_to(struct nct *this, struct nsi_coro *to)
 
 	/* Resumed, so this is not running on the stack of a thread which aborted itself */
 	if (this->zombie != NULL) {
-#if defined(NSI_CORO_GUEST_STACK)
+#if defined(NSI_GUEST_STACK)
 		posix_call_on_host_stack(nct_free, this->zombie);
 #else
 		nct_free(this->zombie);
@@ -98,7 +98,7 @@ void *nct_init(void (*fptr)(void *))
 	struct nct *this = nct_alloc(NULL, sizeof(*this));
 
 	*this = (struct nct){.entry = fptr};
-#if !defined(NSI_CORO_GUEST_STACK)
+#if !defined(NSI_GUEST_STACK)
 	this->running = &this->boot;
 #endif
 	return this;
@@ -106,7 +106,7 @@ void *nct_init(void (*fptr)(void *))
 
 void nct_clean_up(void *this_arg)
 {
-#if defined(NSI_CORO_GUEST_STACK)
+#if defined(NSI_GUEST_STACK)
 	struct nct *this = this_arg;
 
 	if (this == NULL) {
@@ -149,7 +149,7 @@ static int nct_add_thread(struct nct *this, struct nsi_coro *thread)
 	return slot;
 }
 
-#if defined(NSI_CORO_GUEST_STACK)
+#if defined(NSI_GUEST_STACK)
 int nct_new_thread_on_stack(void *this_arg, void *payload, void *stack, size_t size)
 {
 	struct nct *this = this_arg;
@@ -175,7 +175,7 @@ void nct_first_thread_start(void *this_arg, int next_allowed_thread_nbr)
 {
 	struct nct *this = this_arg;
 
-#if defined(NSI_CORO_GUEST_STACK)
+#if defined(NSI_GUEST_STACK)
 	this->running = nsi_coro_boot_context();
 #endif
 	nct_switch_to(this, this->threads[next_allowed_thread_nbr].thread);

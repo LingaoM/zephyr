@@ -38,19 +38,14 @@ if(CONFIG_ARCH_POSIX_USE_GUEST_STACK)
   zephyr_library_sources("${NSI_DIR}/common/src/nsi_trace_varg.c")
 
   if(CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK)
-    target_compile_options(native_simulator INTERFACE -DNSI_CORO_GUEST_STACK)
     set_property(TARGET native_simulator APPEND PROPERTY HOSTCALL_HEADERS
       "${NSI_DIR}/common/src/include/nct_coro_if.h"
     )
   else()
-    target_sources(native_simulator INTERFACE dual_stack_host.c)
     set_property(TARGET native_simulator APPEND PROPERTY HOSTCALL_HEADERS
       "${CMAKE_CURRENT_SOURCE_DIR}/../include/posix_pthread_hostcalls.h"
     )
   endif()
-  target_compile_options(native_simulator INTERFACE
-    "-I${CMAKE_CURRENT_SOURCE_DIR}/../include"
-  )
   # Resolve host symbols before running on the Zephyr stacks.
   target_link_options(native_simulator INTERFACE "-Wl,-z,now")
   set_property(TARGET native_simulator APPEND PROPERTY HOSTCALL_HEADERS

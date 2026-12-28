@@ -86,13 +86,6 @@ static void dispatch_pending_irqs(void *arg)
 	_kernel.cpus[0].nested--;
 }
 
-static void dispatch_on_irq_stack(void *arg)
-{
-	posix_run_on_guest_stack(K_KERNEL_STACK_BUFFER(z_interrupt_stacks[0]),
-				 K_KERNEL_STACK_SIZEOF(z_interrupt_stacks[0]),
-				 dispatch_pending_irqs, arg);
-}
-
 /**
  * Dispatch pending interrupts and reschedule from the interrupted thread's
  * stack once the outermost interrupt has returned.
@@ -123,12 +116,9 @@ void posix_irq_handler(void)
 	}
 
 	if (IS_ENABLED(CONFIG_ARCH_POSIX_USE_GUEST_STACK) && outermost) {
-		if (IS_ENABLED(CONFIG_ARCH_POSIX_COROUTINE_GUEST_STACK)) {
-			dispatch_on_irq_stack(&dispatch);
-		} else {
-			/* Start on the pthread stack so ISR host calls return to it. */
-			posix_call_on_host_stack(dispatch_on_irq_stack, &dispatch);
-		}
+		posix_run_on_guest_stack(K_KERNEL_STACK_BUFFER(z_interrupt_stacks[0]),
+					 K_KERNEL_STACK_SIZEOF(z_interrupt_stacks[0]),
+					 dispatch_pending_irqs, &dispatch);
 	} else {
 		dispatch_pending_irqs(&dispatch);
 	}

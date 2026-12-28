@@ -58,6 +58,10 @@ set(nsi_config_content
   "NSI_LOCALIZE_OPTIONS:=--localize-symbol=CONFIG_* $<JOIN:$<TARGET_PROPERTY:native_simulator,LOCALIZE_EXTRA_OPTIONS>,\ >"
 )
 
+if(CONFIG_ARCH_POSIX_USE_GUEST_STACK)
+  list(APPEND nsi_config_content "NSI_GUEST_STACK:=1")
+endif()
+
 string(REPLACE ";" "\n" nsi_config_content "${nsi_config_content}")
 
 file(GENERATE OUTPUT "${zephyr_build_path}/NSI/nsi_config"

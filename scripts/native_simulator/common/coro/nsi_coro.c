@@ -22,14 +22,16 @@
  *    nsi_coro_switch() saves and restores it, which costs time.
  */
 
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #if defined(NSI_CORO_SIGLONGJMP)
 #undef _FORTIFY_SOURCE
 #endif
 #include <errno.h>
 #include <fenv.h>
 #include <stdint.h>
-#if !defined(NSI_CORO_GUEST_STACK)
+#if !defined(NSI_GUEST_STACK)
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
@@ -97,7 +99,7 @@ void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
 #endif
 }
 
-#if !defined(NSI_CORO_GUEST_STACK)
+#if !defined(NSI_GUEST_STACK)
 void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg)
 {
 	/* The lowest page is a guard. */
