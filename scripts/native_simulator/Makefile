@@ -152,7 +152,8 @@ ${NSI_BUILD_PATH}/%.o: ${NSI_PATH}/%.c ${NSI_PATH}Makefile ${NSI_CONFIG_FILE}
 	@if [ ! -d $(dir $@) ]; then mkdir -p $(dir $@); fi
 	${NSI_CC} ${NSI_CPPFLAGS} ${INCLUDES} ${CFLAGS} -c $< -o $@
 
-${NSI_BUILD_PATH}/linker_script.ld : ${NSI_PATH}/common/other/linker_script.pre.ld | ${NSI_BUILD_PATH}
+${NSI_BUILD_PATH}/linker_script.ld : ${NSI_PATH}/common/other/linker_script.pre.ld \
+                                    ${NSI_PATH}/common/other/linker_tables.h | ${NSI_BUILD_PATH}
 	${NSI_CC} -x c -E -P $< -o $@  ${DEPENDFLAGS}
 
 ${NSI_BUILD_PATH}/${RUNNER_LIB}: ${OBJS}
