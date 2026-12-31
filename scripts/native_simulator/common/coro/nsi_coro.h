@@ -14,6 +14,7 @@
 #include <setjmp.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <ucontext.h>
 
 /* As a host thread's. It is only reserved: the host commits the pages that are used. */
@@ -27,11 +28,38 @@ struct nsi_coro {
 #else
 	ucontext_t context; /* Where it resumes, while it is switched out */
 #endif
+#ifdef NSI_ASYNC_IRQ
+	unsigned char suspended_dispatch;
+#endif
 	void *stack;
 	size_t stack_size;
 	void (*entry)(void *arg);
 	void *arg;
 };
+
+/* NCT holds the switch guard across both calls. A suspended signal
+ * handler must return on its own stack before that stack can be freed.
+ */
+#ifdef NSI_ASYNC_IRQ
+void nsi_async_suspend_dispatch(struct nsi_coro *from);
+void nsi_async_resume_dispatch(struct nsi_coro *from);
+void nsi_async_check_abort(const struct nsi_coro *thread);
+#else
+static inline void nsi_async_suspend_dispatch(struct nsi_coro *from)
+{
+	(void)from;
+}
+
+static inline void nsi_async_resume_dispatch(struct nsi_coro *from)
+{
+	(void)from;
+}
+
+static inline void nsi_async_check_abort(const struct nsi_coro *thread)
+{
+	(void)thread;
+}
+#endif
 
 /* Give <coro> a stack. The first switch to it calls <entry>, which must not return. */
 void nsi_coro_create(struct nsi_coro *coro, void (*entry)(void *arg), void *arg);

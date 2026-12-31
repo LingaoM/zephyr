@@ -20,6 +20,7 @@
 #include "nsi_safe_call.h"
 #include "nsi_hw_scheduler.h"
 #include "nsi_hws_models_if.h"
+#include "nsi_async_irq.h"
 
 uint64_t nsi_simu_time; /* The clock used in simulated time mode */
 static uint64_t (*time_source)(void);
@@ -131,6 +132,10 @@ void nsi_hws_one_event(void)
 
 	if (time_source == NULL) {
 		nsi_hws_advance_simulated_time();
+#if defined(NSI_ASYNC_IRQ) && !defined(NSI_NO_MAIN)
+	} else if (!signaled_end) {
+		nsi_async_idle(NSI_MIN(next_timer_time, end_of_time));
+#endif
 	}
 
 	now = nsi_hws_get_time();

@@ -23,6 +23,27 @@
 #include "nsi_hw_scheduler.h"
 #include "nsi_config.h"
 #include "nsi_cpu_ctrl.h"
+#if defined(NSI_ASYNC_IRQ) && !defined(NSI_NO_MAIN)
+#include <signal.h>
+#include <time.h>
+#include "nsi_async_irq.h"
+#include "nsi_safe_call.h"
+
+static uint64_t boot_time;
+
+static uint64_t monotonic_us(void)
+{
+	struct timespec ts;
+
+	NSI_SAFE_CALL(clock_gettime(CLOCK_MONOTONIC, &ts));
+	return (uint64_t)ts.tv_sec * 1000000U + ts.tv_nsec / 1000U;
+}
+
+static uint64_t elapsed_us(void)
+{
+	return monotonic_us() - boot_time;
+}
+#endif
 
 int nsi_exit_inner(int exit_code)
 {
@@ -125,6 +146,11 @@ void nsi_exec_for(uint64_t us)
  */
 int main(int argc, char *argv[])
 {
+#ifdef NSI_ASYNC_IRQ
+	boot_time = monotonic_us();
+	nsi_hws_set_time_source(elapsed_us);
+	NSI_SAFE_CALL(nsi_async_start(SIGUSR1, boot_time));
+#endif
 	nsi_init(argc, argv);
 	while (true) {
 		nsi_hws_one_event();

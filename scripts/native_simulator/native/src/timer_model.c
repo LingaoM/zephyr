@@ -26,6 +26,9 @@
 #include "nsi_tracing.h"
 #include "nsi_cpu0_interrupts.h"
 #include "irq_ctrl.h"
+#ifdef NSI_ASYNC_IRQ
+#include "nsi_async_irq.h"
+#endif
 #include "nsi_tasks.h"
 #include "nsi_hws_models_if.h"
 
@@ -214,11 +217,20 @@ void hwtimer_set_tick_one_shot(uint64_t deadline)
 			deadline = now;
 		}
 	}
+#ifdef NSI_ASYNC_IRQ
+	/* Reprogramming the same tick does not require another host syscall. */
+	bool changed = tick_p != NSI_NEVER || hw_timer_tick_timer != deadline;
+#endif
 	hw_timer_tick_timer = deadline;
 	tick_p = NSI_NEVER;
 	silent_ticks = 0;
 	hwtimer_update_timer();
 	nsi_hws_find_next_event();
+#ifdef NSI_ASYNC_IRQ
+	if (changed) {
+		nsi_async_arm(deadline);
+	}
+#endif
 }
 
 /**
@@ -322,6 +334,25 @@ static void hwtimer_timer_reached(void)
 }
 
 NSI_HW_EVENT(hw_timer_timer, hwtimer_timer_reached, 0);
+
+#ifdef NSI_ASYNC_IRQ
+uint64_t nsi_async_tick_deadline(void)
+{
+	return hw_timer_tick_timer;
+}
+
+void nsi_async_dispatch_timer(void)
+{
+	/* Idle may already have consumed the timeout. Never fire it twice. */
+	if (tick_p == NSI_NEVER && hw_timer_tick_timer != NSI_NEVER &&
+	    hw_timer_tick_timer <= nsi_hws_get_time()) {
+		hw_timer_tick_timer = NSI_NEVER;
+		hwtimer_update_timer();
+		nsi_hws_find_next_event();
+		hw_irq_ctrl_raise_im_from_sw(TIMER_TICK_IRQ);
+	}
+}
+#endif
 
 /**
  * The timer HW will awake the CPU (without an interrupt) at least when <time>

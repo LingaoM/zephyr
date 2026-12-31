@@ -49,6 +49,8 @@ NSI_NCE?=pthreads
 NSI_NCT?=pthreads
 #  Use caller-provided thread and interrupt stacks.
 NSI_GUEST_STACK?=0
+#  Optional signal delivery for one native CPU with matching NCE and NCT.
+NSI_ASYNC_IRQ?=0
 #  Extra source files to be built in the runner context
 NSI_EXTRA_SRCS?=
 #  Extra include directories to be used while building in the runner context
@@ -92,6 +94,7 @@ no_default:
 RUNNER_LIB:=runner.a
 
 SRCS:=$(filter-out %/nce.c %/nct.c %/nsi_guest_stack.c,$(shell ls ${NSI_PATH}common/src/*.c))
+SRCS:=$(filter-out %/nsi_async_irq.c %/nsi_async_pthread.c,${SRCS})
 ifeq (${NSI_GUEST_STACK},1)
   ifeq ($(filter pthreads:pthreads:1 coroutines:coroutines:1,${NSI_NCE}:${NSI_NCT}:${NSI_N_CPUS}),)
     $(error NSI_GUEST_STACK requires one CPU and matching NCE/NCT backends)
@@ -113,6 +116,22 @@ ifeq (${NSI_NCT},coroutines)
 endif
 ifneq ($(filter coroutines,${NSI_NCE} ${NSI_NCT})$(filter 1,${NSI_GUEST_STACK}),)
   SRCS+=${NSI_PATH}common/coro/nsi_coro.c
+endif
+ifeq (${NSI_ASYNC_IRQ},1)
+  ifndef NSI_NATIVE
+    $(error NSI_ASYNC_IRQ requires NSI_NATIVE)
+  endif
+  CFLAGS+=-DNSI_ASYNC_IRQ
+  # The Linux timer targets a specific thread using SIGEV_THREAD_ID and gettid().
+  ${NSI_BUILD_PATH}/common/src/nsi_async_irq.o: NSI_CPPFLAGS+=-D_GNU_SOURCE
+  SRCS+=${NSI_PATH}common/src/nsi_async_irq.c
+  ifeq (${NSI_NCE}:${NSI_NCT}:${NSI_N_CPUS},pthreads:pthreads:1)
+    SRCS+=${NSI_PATH}common/src/nsi_async_pthread.c
+  else ifeq (${NSI_NCE}:${NSI_NCT}:${NSI_N_CPUS},coroutines:coroutines:1)
+    SRCS+=${NSI_PATH}common/coro/nsi_async_coro.c
+  else
+    $(error NSI_ASYNC_IRQ requires one CPU and matching NCE/NCT backends)
+  endif
 endif
 ifdef NSI_NATIVE
   SRCS+=$(shell ls ${NSI_PATH}native/src/*.c)

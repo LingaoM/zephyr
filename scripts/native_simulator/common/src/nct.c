@@ -74,6 +74,7 @@
 #include "nct_if.h"
 #include "nsi_internal.h"
 #include "nsi_safe_call.h"
+#include "nsi_async_pthread.h"
 
 #if NCT_DEBUG_PRINTS
 #define NCT_DEBUG(fmt, ...) nsi_print_trace(PREFIX fmt, __VA_ARGS__)
@@ -227,6 +228,13 @@ void nct_swap_threads(void *this_arg, int next_allowed_thread_nbr)
 	int this_th_nbr = this->currently_allowed_thread;
 	struct threads_table_el *tt_el = ttable_get_element(this, this_th_nbr);
 
+#ifdef NSI_ASYNC_IRQ
+	struct nsi_irq_state state;
+
+	if (this_th_nbr != -1) {
+		nsi_async_park(&state);
+	}
+#endif
 	nct_let_run(this, next_allowed_thread_nbr);
 
 	if (this_th_nbr == -1) { /* This is the first time a thread was swapped in */
@@ -240,6 +248,9 @@ void nct_swap_threads(void *this_arg, int next_allowed_thread_nbr)
 		abort_tail(tt_el);
 	} else {
 		nct_wait_until_allowed(tt_el, this_th_nbr);
+#ifdef NSI_ASYNC_IRQ
+		nsi_async_enter(&state);
+#endif
 	}
 }
 
@@ -287,6 +298,9 @@ static void *nct_thread_starter(void *arg_el)
 
 	/* Let's wait until the thread is swapped in */
 	nct_wait_until_allowed(tt_el, thread_idx);
+#ifdef NSI_ASYNC_IRQ
+	nsi_async_worker_start();
+#endif
 
 	this->fptr(tt_el->payload);
 

@@ -23,6 +23,7 @@
 #include "nce_if.h"
 #include "nce_idle.h"
 #include "nsi_coro.h"
+#include "nsi_async_irq.h"
 #include "nsi_main.h"
 #include "nsi_tracing.h"
 #if defined(NSI_GUEST_STACK)
@@ -101,6 +102,8 @@ void nce_terminate(void *this_arg)
 	if ((this == NULL) || this->cpu_halted) {
 		return;
 	}
+	/* This context never resumes. Leave delivery disabled during teardown. */
+	nsi_preempt_disable();
 	this->terminate = true;
 	this->cpu_halted = true;
 	nsi_coro_switch(&this->cpu, &this->hw);
@@ -139,8 +142,10 @@ void nce_halt_cpu(void *this_arg)
 		nsi_print_error_and_exit("Programming error on: %s ",
 					 "This CPU was already halted\n");
 	}
+	nsi_preempt_disable();
 	this->cpu_halted = true;
 	nsi_coro_switch(&this->cpu, &this->hw);
+	nsi_preempt_enable();
 }
 
 bool nce_defer_irq(void *this_arg)

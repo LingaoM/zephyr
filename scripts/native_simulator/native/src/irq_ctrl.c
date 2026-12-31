@@ -13,6 +13,7 @@
 #include "nsi_cpu_if.h"
 #include "nsi_cpu0_interrupts.h"
 #include "irq_ctrl.h"
+#include "nsi_async_irq.h"
 #include "nsi_tasks.h"
 #include "nsi_hws_models_if.h"
 
@@ -60,7 +61,16 @@ NSI_TASK(hw_irq_ctrl_init, HW_INIT, 10);
 
 void hw_irq_ctrl_set_cur_prio(int new)
 {
+	/* An ISR can also run directly on a coroutine without a separate IRQ stack. */
+	int old = currently_running_prio;
+
+	if (old == 256 && new != 256) {
+		nsi_preempt_disable();
+	}
 	currently_running_prio = new;
+	if (old != 256 && new == 256) {
+		nsi_preempt_enable();
+	}
 }
 
 int hw_irq_ctrl_get_cur_prio(void)
@@ -122,10 +132,16 @@ uint32_t hw_irq_ctrl_change_lock(uint32_t new_lock)
 {
 	uint32_t previous_lock = irqs_locked;
 
+	if (!previous_lock && new_lock) {
+		nsi_preempt_disable();
+	}
 	irqs_locked = new_lock;
-
-	if ((previous_lock == true) && (new_lock == false) && (irq_status != 0U)) {
-		nsif_cpu0_irq_raised_from_sw();
+	if (previous_lock && !new_lock) {
+		nsi_preempt_enable();
+		if (irq_status != 0U) {
+			nsif_cpu0_irq_raised_from_sw();
+		}
+		return true;
 	}
 	return previous_lock;
 }

@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include "nct_if.h"
 #include "nsi_coro.h"
+#include "nsi_async_irq.h"
 #include "nsi_tracing.h"
 #if defined(NSI_GUEST_STACK)
 #include "nct_coro_if.h"
@@ -71,12 +72,27 @@ static void nct_free(void *arg)
 	free(thread);
 }
 
+#ifdef NSI_ASYNC_IRQ
+/* The first thread inherits the boot guard. Subsequent threads inherit
+ * the guard taken by nct_swap_threads(), including on first activation.
+ */
+static void (*thread_entry)(void *payload);
+
+static void start_thread(void *payload)
+{
+	nsi_preempt_enable();
+	thread_entry(payload);
+}
+#endif
+
 static void nct_switch_to(struct nct *this, struct nsi_coro *to)
 {
 	struct nsi_coro *from = this->running;
 
+	nsi_async_suspend_dispatch(from);
 	this->running = to;
 	nsi_coro_switch(from, to);
+	nsi_async_resume_dispatch(from);
 
 	/* Resumed, so this is not running on the stack of a thread which aborted itself */
 	if (this->zombie != NULL) {
@@ -87,6 +103,7 @@ static void nct_switch_to(struct nct *this, struct nsi_coro *to)
 #endif
 		this->zombie = NULL;
 	}
+	nsi_preempt_enable();
 }
 
 /*
@@ -97,6 +114,10 @@ void *nct_init(void (*fptr)(void *))
 {
 	struct nct *this = nct_alloc(NULL, sizeof(*this));
 
+#ifdef NSI_ASYNC_IRQ
+	thread_entry = fptr;
+	fptr = start_thread;
+#endif
 	*this = (struct nct){.entry = fptr};
 #if !defined(NSI_GUEST_STACK)
 	this->running = &this->boot;
@@ -132,6 +153,10 @@ void nct_clean_up(void *this_arg)
 static int nct_add_thread(struct nct *this, struct nsi_coro *thread)
 {
 	int slot = 0;
+
+#ifdef NSI_ASYNC_IRQ
+	thread->suspended_dispatch = 0;
+#endif
 
 	if (this->next_id == INT_MAX) {
 		nsi_print_error_and_exit("%s: Coroutine thread ID exhausted\n", __func__);
@@ -191,6 +216,7 @@ void nct_swap_threads(void *this_arg, int next_allowed_thread_nbr)
 	struct nsi_coro *next = this->threads[next_allowed_thread_nbr].thread;
 
 	if (next != this->running) {
+		nsi_preempt_disable();
 		nct_switch_to(this, next);
 	}
 }
@@ -207,6 +233,7 @@ void nct_abort_thread(void *this_arg, int thread_idx)
 	if (thread == NULL) {
 		return;
 	}
+	nsi_async_check_abort(thread);
 	this->threads[thread_idx].thread = NULL;
 
 	if (thread != this->running) {

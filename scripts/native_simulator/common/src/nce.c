@@ -26,6 +26,7 @@
 #include "nce_if.h"
 #include "nce_idle.h"
 #include "nsi_safe_call.h"
+#include "nsi_async_pthread.h"
 
 #ifdef NSI_GUEST_STACK
 #include "nsi_guest_stack.h"
@@ -145,6 +146,9 @@ void nce_terminate(void *this_arg)
 		return;
 	} else if (this->terminate == false) {
 
+#ifdef NSI_ASYNC_IRQ
+		nsi_async_park(&(struct nsi_irq_state){0});
+#endif
 		this->terminate = true;
 		this->cpu_halted = true;
 
@@ -222,11 +226,19 @@ void nce_halt_cpu(void *this_arg)
 		nsi_print_error_and_exit("Programming error on: %s ",
 					"This CPU was already halted\n");
 	}
+#ifdef NSI_ASYNC_IRQ
+	struct nsi_irq_state state;
+
+	nsi_async_park(&state);
+#endif
 	this->cpu_halted = true;
 
 	NSI_SAFE_CALL(sem_post(&this->sem_hw));
 	NSI_SAFE_CALL(nce_sem_rewait(&this->sem_sw));
 
+#ifdef NSI_ASYNC_IRQ
+	nsi_async_enter(&state);
+#endif
 	NCE_DEBUG("CPU awaken, HW thread held\n");
 }
 
