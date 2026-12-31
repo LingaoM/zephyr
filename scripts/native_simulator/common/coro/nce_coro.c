@@ -38,11 +38,31 @@ struct nsi_stack_bridge *nsi_stack_current(void)
 	return active;
 }
 
-struct nsi_coro *nsi_coro_boot_context(void)
+/* Only the coroutine backend runs every ISR on the same host thread. */
+static struct nsi_stack_call irq;
+
+static void irq_loop(void *arg)
 {
-	/* The first thread takes over. Boot no longer owns the IRQ stack. */
-	active->guest->stack = NULL;
-	return active->guest;
+	struct nsi_stack_call *call = arg;
+
+	for (;;) {
+		nsi_coro_switch(&call->callee, &call->caller);
+		call->entry(call->arg);
+	}
+}
+
+void nsi_coro_prepare_irq(void)
+{
+	struct nsi_coro *boot = active->guest;
+
+	/* The first thread has left the boot stack. Park the IRQ coroutine
+	 * there before enabling interrupts, so even the first ISR can resume it.
+	 */
+	if (boot->stack != NULL) {
+		nsi_coro_init_on_stack(&irq.callee, boot->stack, boot->stack_size, irq_loop, &irq);
+		boot->stack = NULL;
+		nsi_coro_switch(&irq.caller, &irq.callee);
+	}
 }
 
 void posix_run_on_guest_stack(void *stack, size_t size, void (*entry)(void *arg), void *arg)
@@ -52,7 +72,15 @@ void posix_run_on_guest_stack(void *stack, size_t size, void (*entry)(void *arg)
 		entry(arg);
 		return;
 	}
-	nsi_stack_run_irq(stack, size, entry, arg);
+	if (stack != irq.callee.stack || size != irq.callee.stack_size) {
+		nsi_print_error_and_exit("Unexpected interrupt stack\n");
+	}
+
+	nsi_preempt_disable();
+	irq.entry = entry;
+	irq.arg = arg;
+	nsi_coro_switch(&irq.caller, &irq.callee);
+	nsi_preempt_enable();
 }
 #endif
 

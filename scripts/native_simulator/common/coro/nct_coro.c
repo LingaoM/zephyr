@@ -33,6 +33,7 @@
 #if defined(NSI_GUEST_STACK)
 #include "nct_coro_if.h"
 #include "posix_guest_stack.h"
+#include "nsi_guest_stack.h"
 #endif
 
 struct nct_slot {
@@ -72,7 +73,7 @@ static void nct_free(void *arg)
 	free(thread);
 }
 
-#ifdef NSI_ASYNC_IRQ
+#if defined(NSI_ASYNC_IRQ) || defined(NSI_GUEST_STACK)
 /* The first thread inherits the boot guard. Subsequent threads inherit
  * the guard taken by nct_swap_threads(), including on first activation.
  */
@@ -80,6 +81,9 @@ static void (*thread_entry)(void *payload);
 
 static void start_thread(void *payload)
 {
+#if defined(NSI_GUEST_STACK)
+	nsi_coro_prepare_irq();
+#endif
 	nsi_preempt_enable();
 	thread_entry(payload);
 }
@@ -114,7 +118,7 @@ void *nct_init(void (*fptr)(void *))
 {
 	struct nct *this = nct_alloc(NULL, sizeof(*this));
 
-#ifdef NSI_ASYNC_IRQ
+#if defined(NSI_ASYNC_IRQ) || defined(NSI_GUEST_STACK)
 	thread_entry = fptr;
 	fptr = start_thread;
 #endif
@@ -201,7 +205,7 @@ void nct_first_thread_start(void *this_arg, int next_allowed_thread_nbr)
 	struct nct *this = this_arg;
 
 #if defined(NSI_GUEST_STACK)
-	this->running = nsi_coro_boot_context();
+	this->running = nsi_stack_current()->guest;
 #endif
 	nct_switch_to(this, this->threads[next_allowed_thread_nbr].thread);
 }

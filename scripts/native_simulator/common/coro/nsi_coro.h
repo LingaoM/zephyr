@@ -66,7 +66,7 @@ void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
 			   void (*entry)(void *arg), void *arg);
 
 #if defined(NSI_GUEST_STACK)
-struct nsi_coro *nsi_coro_boot_context(void);
+void nsi_coro_prepare_irq(void);
 #endif
 
 /* Free the stack of a coroutine which is not running. */
