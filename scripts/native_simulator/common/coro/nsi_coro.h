@@ -22,7 +22,6 @@
 
 struct nsi_coro {
 #if defined(NSI_CORO_SIGLONGJMP)
-	ucontext_t context; /* Where it starts */
 	sigjmp_buf env;     /* Where it resumes, while it is switched out */
 	bool resumable;     /* It has run: resume it. Otherwise, start it */
 #else

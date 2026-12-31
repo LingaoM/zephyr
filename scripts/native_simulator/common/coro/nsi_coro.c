@@ -36,6 +36,7 @@
 #include <unistd.h>
 #endif
 #include "nsi_coro.h"
+#include "nsi_async_irq.h"
 #include "nsi_tracing.h"
 
 /*
@@ -56,6 +57,10 @@ static void start_coro(void *arg)
 	if (__cxa_get_globals != NULL) {
 		*__cxa_get_globals() = (struct cxa_eh_globals){0};
 	}
+#if defined(NSI_CORO_SIGLONGJMP)
+	/* setcontext() has consumed the shared bootstrap context. */
+	nsi_preempt_enable();
+#endif
 	coro->entry(coro->arg);
 	nsi_print_error_and_exit("%s: The coroutine's entry function returned\n", __func__);
 }
@@ -63,6 +68,27 @@ static void start_coro(void *arg)
 static void start(int high, int low)
 {
 	start_coro((void *)(uintptr_t)(((uint64_t)(uint32_t)high << 32) | (uint32_t)low));
+}
+
+static void prepare_context(ucontext_t *context, struct nsi_coro *coro)
+{
+	uint64_t self = (uintptr_t)coro;
+	int saved_errno = errno;
+
+	if (getcontext(context) != 0) {
+		nsi_print_error_and_exit("%s: Cannot get coroutine context\n", __func__);
+	}
+	context->uc_link = NULL;
+	context->uc_stack.ss_sp = coro->stack;
+	context->uc_stack.ss_size = coro->stack_size;
+	context->uc_stack.ss_flags = 0;
+	/* makecontext() passes int arguments only */
+	errno = 0;
+	makecontext(context, (void (*)(void))start, 2, (int)(self >> 32), (int)self);
+	if (errno != 0) {
+		nsi_print_error_and_exit("%s: Cannot initialize coroutine context\n", __func__);
+	}
+	errno = saved_errno;
 }
 
 void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
@@ -77,25 +103,10 @@ void nsi_coro_init_on_stack(struct nsi_coro *coro, void *stack, size_t size,
 	coro->entry = entry;
 	coro->arg = arg;
 
-	uint64_t self = (uintptr_t)coro;
-	int saved_errno = errno;
-
-	if (getcontext(&coro->context) != 0) {
-		nsi_print_error_and_exit("%s: Cannot get coroutine context\n", __func__);
-	}
-	coro->context.uc_link = NULL;
-	coro->context.uc_stack.ss_sp = stack;
-	coro->context.uc_stack.ss_size = size;
-	coro->context.uc_stack.ss_flags = 0;
-	/* makecontext() passes int arguments only */
-	errno = 0;
-	makecontext(&coro->context, (void (*)(void))start, 2, (int)(self >> 32), (int)self);
-	if (errno != 0) {
-		nsi_print_error_and_exit("%s: Cannot initialize coroutine context\n", __func__);
-	}
-	errno = saved_errno;
 #if defined(NSI_CORO_SIGLONGJMP)
 	coro->resumable = false;
+#else
+	prepare_context(&coro->context, coro);
 #endif
 }
 
@@ -139,7 +150,19 @@ void nsi_coro_switch(struct nsi_coro *from, struct nsi_coro *to)
 		if (to->resumable) {
 			siglongjmp(to->env, 1);
 		}
-		setcontext(&to->context);
+
+		/* A single native CPU starts one coroutine at a time. Keep
+		 * asynchronous IRQs deferred until start_coro() takes over.
+		 */
+#if NSI_N_CPUS == 1
+		static ucontext_t bootstrap;
+#else
+		static _Thread_local ucontext_t bootstrap;
+#endif
+
+		nsi_preempt_disable();
+		prepare_context(&bootstrap, to);
+		setcontext(&bootstrap);
 		nsi_print_error_and_exit("%s: setcontext() failed\n", __func__);
 	}
 #if defined(NSI_CORO_FP_ENV)
