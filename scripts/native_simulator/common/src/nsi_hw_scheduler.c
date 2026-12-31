@@ -21,7 +21,8 @@
 #include "nsi_hw_scheduler.h"
 #include "nsi_hws_models_if.h"
 
-uint64_t nsi_simu_time; /* The actual time as known by the HW models */
+uint64_t nsi_simu_time; /* The clock used in simulated time mode */
+static uint64_t (*time_source)(void);
 static uint64_t end_of_time = NSI_NEVER; /* When will this device stop */
 
 extern struct nsi_hw_event_st __nsi_hw_events_start[];
@@ -34,6 +35,16 @@ static uint64_t next_timer_time;
 
 /* Have we received a SIGTERM or SIGINT */
 static volatile sig_atomic_t signaled_end;
+
+uint64_t nsi_hws_get_time(void)
+{
+	return time_source == NULL ? nsi_simu_time : time_source();
+}
+
+void nsi_hws_set_time_source(uint64_t (*read_time)(void))
+{
+	time_source = read_time;
+}
 
 /**
  * Handler for SIGTERM and SIGINT
@@ -72,7 +83,7 @@ static void nsi_hws_set_sig_handler(void)
 }
 
 
-static void nsi_hws_sleep_until_next_event(void)
+static void nsi_hws_advance_simulated_time(void)
 {
 	if (next_timer_time >= nsi_simu_time) { /* LCOV_EXCL_BR_LINE */
 		nsi_simu_time = next_timer_time;
@@ -84,12 +95,6 @@ static void nsi_hws_sleep_until_next_event(void)
 				(uint64_t)nsi_simu_time,
 				next_timer_index);
 		/* LCOV_EXCL_STOP */
-	}
-
-	if (signaled_end || (nsi_simu_time >= end_of_time)) {
-		nsi_print_trace("\nStopped at %.3Lfs\n",
-				((long double)nsi_simu_time)/1.0e6L);
-		nsi_exit(0);
 	}
 }
 
@@ -117,12 +122,27 @@ uint64_t nsi_hws_get_next_event_time(void)
 }
 
 /**
- * Execute the next scheduled HW event
- * (advancing time until that event would trigger)
+ * Dispatch the next scheduled HW event. In simulated time mode, advance
+ * time to the event. With a host clock, dispatch only when it is due.
  */
 void nsi_hws_one_event(void)
 {
-	nsi_hws_sleep_until_next_event();
+	uint64_t now;
+
+	if (time_source == NULL) {
+		nsi_hws_advance_simulated_time();
+	}
+
+	now = nsi_hws_get_time();
+
+	if (signaled_end || now >= end_of_time) {
+		nsi_print_trace("\nStopped at %.3Lfs\n", ((long double)now)/1.0e6L);
+		nsi_exit(0);
+	}
+
+	if (next_timer_time > now) {
+		return;
+	}
 
 	if (next_timer_index < number_of_events) { /* LCOV_EXCL_BR_LINE */
 		__nsi_hw_events_start[next_timer_index].callback();

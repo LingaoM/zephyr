@@ -330,17 +330,17 @@ NSI_HW_EVENT(hw_timer_timer, hwtimer_timer_reached, 0);
  *
  * This is meant for busy_wait() like functionality
  */
-void hwtimer_wake_in_time(uint64_t time)
+void hwtimer_wake_in_time(uint64_t deadline)
 {
 	uint64_t now = nsi_hws_get_time();
 
-	if (time < now) {
+	if (deadline < now) {
 		nsi_print_warning("%s: deadline was in the past (did it wrap around?)\n", __func__);
-		time = now;
+		deadline = now;
 	}
 
-	if (hw_timer_awake_timer > time) {
-		hw_timer_awake_timer = time;
+	if (hw_timer_awake_timer > deadline) {
+		hw_timer_awake_timer = deadline;
 		hwtimer_update_timer();
 		nsi_hws_find_next_event();
 	}

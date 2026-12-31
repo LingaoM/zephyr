@@ -11,6 +11,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "nsi_utils.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -20,7 +22,7 @@ void hwtimer_set_rt_period(uint64_t period);
 void hwtimer_set_rt_ratio(double ratio);
 void hwtimer_adjust_rt_ratio(double ratio_correction);
 
-void hwtimer_wake_in_time(uint64_t time);
+__hostcall void hwtimer_wake_in_time(uint64_t deadline);
 
 void hwtimer_enable(uint64_t period);
 void hwtimer_set_tick_one_shot(uint64_t deadline);
