@@ -20,7 +20,9 @@
 #include <stdbool.h>
 #include <math.h>
 #include "nsi_utils.h"
+#ifndef NSI_NO_CMDLINE
 #include "nsi_cmdline.h"
+#endif
 #include "nsi_tracing.h"
 #include "nsi_cpu0_interrupts.h"
 #include "irq_ctrl.h"
@@ -491,6 +493,7 @@ void hwtimer_get_pseudohost_rtc_time(uint32_t *nsec, uint64_t *sec)
 	*sec = st / 1e9L;
 }
 
+#ifndef NSI_NO_CMDLINE
 static struct {
 	double stop_at;
 	double rtc_offset;
@@ -665,3 +668,4 @@ static void nsi_add_time_options(void)
 }
 
 NSI_TASK(nsi_add_time_options, PRE_BOOT_1, 1);
+#endif

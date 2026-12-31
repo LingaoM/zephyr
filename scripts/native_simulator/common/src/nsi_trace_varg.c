@@ -25,6 +25,7 @@ void nsi_print_warning(const char *format, ...)
 	va_end(variable_args);
 }
 
+#ifndef NSI_NO_TRACE
 void nsi_print_trace(const char *format, ...)
 {
 	va_list variable_args;
@@ -33,3 +34,4 @@ void nsi_print_trace(const char *format, ...)
 	nsi_vprint_trace(format, variable_args);
 	va_end(variable_args);
 }
+#endif

@@ -16,7 +16,9 @@
 #include <stdbool.h>
 #include "nsi_cpun_if.h"
 #include "nsi_tasks.h"
+#ifndef NSI_NO_CMDLINE
 #include "nsi_cmdline_main_if.h"
+#endif
 #include "nsi_utils.h"
 #include "nsi_hw_scheduler.h"
 #include "nsi_config.h"
@@ -58,6 +60,7 @@ NSI_FUNC_NORETURN void nsi_exit(int exit_code)
  */
 void nsi_init(int argc, char *argv[])
 {
+#ifndef NSI_NO_STDIO_SETUP
 	/*
 	 * Let's ensure that even if we are redirecting to a file, we get stdout
 	 * and stderr line buffered (default for console)
@@ -66,13 +69,19 @@ void nsi_init(int argc, char *argv[])
 	 */
 	setvbuf(stdout, NULL, _IOLBF, 512);
 	setvbuf(stderr, NULL, _IOLBF, 512);
+#endif
 
 	nsi_run_tasks(NSITASK_PRE_BOOT_1_LEVEL);
 	for (int i = 0; i < NSI_N_CPUS; i++) {
 		nsif_cpun_pre_cmdline_hooks(i);
 	}
 
+#ifdef NSI_NO_CMDLINE
+	(void)argc;
+	(void)argv;
+#else
 	nsi_handle_cmd_line(argc, argv);
+#endif
 
 	nsi_run_tasks(NSITASK_PRE_BOOT_2_LEVEL);
 	for (int i = 0; i < NSI_N_CPUS; i++) {

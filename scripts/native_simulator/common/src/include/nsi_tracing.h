@@ -24,7 +24,12 @@ extern "C" {
 
 NSI_FUNC_NORETURN void nsi_print_error_and_exit(const char *format, ...);
 void nsi_print_warning(const char *format, ...);
+#ifdef NSI_NO_TRACE
+/* Drop simulator traces and their arguments. The Guest console uses nsi_vprint_trace(). */
+#define nsi_print_trace(...) ((void)0)
+#else
 void nsi_print_trace(const char *format, ...);
+#endif
 __hostcall NSI_FUNC_NORETURN void nsi_vprint_error_and_exit(const char *format, va_list vargs);
 __hostcall void nsi_vprint_warning(const char *format, va_list vargs);
 __hostcall void nsi_vprint_trace(const char *format, va_list vargs);

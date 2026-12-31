@@ -10,7 +10,9 @@
 #include <stdarg.h> /* for va args */
 #include <unistd.h>
 #include "nsi_tasks.h"
+#ifndef NSI_NO_CMDLINE
 #include "nsi_cmdline.h"
+#endif
 #include "nsi_tracing.h"
 #include "nsi_main.h"
 
@@ -98,6 +100,14 @@ void nsi_vprint_trace(const char *format, va_list vargs)
 	}
 }
 
+int nsi_trace_over_tty(int file_number)
+{
+	return is_a_tty[file_number];
+}
+
+NSI_TASK(decide_about_color, PRE_BOOT_2, 0);
+
+#ifndef NSI_NO_CMDLINE
 static void trace_disable_color(char *argv, int offset)
 {
 	is_a_tty[0] = 0;
@@ -116,13 +126,6 @@ static void trace_force_color(char *argv, int offset)
 	is_a_tty[0] = 1;
 	is_a_tty[1] = 1;
 }
-
-int nsi_trace_over_tty(int file_number)
-{
-	return is_a_tty[file_number];
-}
-
-NSI_TASK(decide_about_color, PRE_BOOT_2, 0);
 
 static void nsi_add_tracing_options(void)
 {
@@ -155,3 +158,4 @@ static void nsi_add_tracing_options(void)
 }
 
 NSI_TASK(nsi_add_tracing_options, PRE_BOOT_1, 0);
+#endif
